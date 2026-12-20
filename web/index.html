@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Blanket Run</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="mark" aria-hidden="true">&#9638;</span> Blanket Run</div>
+    <div class="picker">
+      <label>Role
+        <select id="role">
+          <option value="VOLUNTEER">Volunteer</option>
+          <option value="OPERATOR">Collection point</option>
+          <option value="SHELTER">Shelter</option>
+          <option value="COORDINATOR">Coordinator</option>
+        </select>
+      </label>
+      <label>Acting as <select id="actor"></select></label>
+    </div>
+    <p class="badge" role="note">Demo role picker. This is not sign-in.</p>
+  </header>
+  <main id="view" aria-live="polite"></main>
+  <div id="toast" role="status" aria-live="assertive"></div>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
