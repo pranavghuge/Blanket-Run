@@ -69,7 +69,27 @@ const CoordinatorView = {
       });
     });
     const title = `${p.quantity} from ${this.nameOf("points", p.pointId)} to ${this.nameOf("shelters", p.shelterId)}`;
-    return el("article", { class: "card" }, el("h3", {}, title), el("div", { class: "meta" }, p.reason), el("div", { class: "actions" }, confirm));
+    return el("article", { class: "card" }, el("h3", {}, title), this.routeSketch(p), el("div", { class: "meta" }, p.reason), el("div", { class: "actions" }, confirm));
+  },
+
+  /** A small schematic of the two places and the distance between them, drawn from the directory's lat/lon. */
+  routeSketch(p) {
+    const from = state.directory.points.find((x) => x.id === p.pointId);
+    const to = state.directory.shelters.find((x) => x.id === p.shelterId);
+    if (!from || !to || [from.lat, from.lon, to.lat, to.lon].some((n) => typeof n !== "number")) return null;
+    const W = 280, H = 64, PAD = 18;
+    const k = Math.cos(((from.lat + to.lat) / 2) * Math.PI / 180); // keep east-west distances honest at this latitude
+    const dx = (to.lon - from.lon) * k, dy = to.lat - from.lat;
+    const span = Math.max(Math.abs(dx), Math.abs(dy), 1e-9);
+    const scale = Math.min((W - 2 * PAD) / Math.max(Math.abs(dx), 1e-9), (H - 2 * PAD) / Math.max(Math.abs(dy), 1e-9), (W - 2 * PAD) / span);
+    const cx = W / 2, cy = H / 2;
+    const ax = cx - (dx * scale) / 2, ay = cy + (dy * scale) / 2, bx = cx + (dx * scale) / 2, by = cy - (dy * scale) / 2;
+    const near = Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6;
+    const svg = (tag, attrs) => { const n = document.createElementNS("http://www.w3.org/2000/svg", tag); Object.entries(attrs).forEach(([a, v]) => n.setAttribute(a, String(v))); return n; };
+    const km = typeof p.distanceKm === "number" ? `${p.distanceKm} km` : "distance unknown";
+    const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "route-sketch", role: "img", "aria-label": `${from.name} to ${to.name}, ${km}. Schematic, not to a map scale.` });
+    root.append(svg("line", { x1: ax, y1: ay, x2: bx, y2: by, class: "rs-line" }), svg("circle", { cx: ax, cy: ay, r: 6, class: "rs-from" }), svg("circle", { cx: near ? bx + 14 : bx, cy: by, r: 6, class: "rs-to" }));
+    return el("div", { class: "route-sketch-wrap" }, root, el("span", { class: "meta" }, `${km} apart (schematic)`));
   },
 
   exceptionCard(e) {

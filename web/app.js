@@ -64,6 +64,11 @@ function refreshNow() {
   return refresh();
 }
 
+document.addEventListener("visibilitychange", () => {
+  const busy = state.pending || document.querySelector("dialog[open]");
+  if (!document.hidden && state.principal && state.live && !busy) refresh(); // catch up as soon as the tab is back
+});
+
 setInterval(() => {
   const busy = state.pending || document.querySelector("dialog[open]");
   if (state.principal && state.live && !document.hidden && !busy) refresh();
@@ -140,27 +145,16 @@ async function signIn(event) {
 function buildProbe() {
   const note = el("p", { class: "meta", id: "probe-result" }, "Nothing sent yet.");
   const bundle = el("input", { placeholder: "bundle id", maxlength: "64", "aria-label": "Bundle id to try releasing" });
-  // Every probe carries a deliberately invalid field, so even a permitted request is refused by validation
-  // after Cedar has decided, and nothing is ever changed.
-  const probes = [
-    ["Allocate stock", "allocate", () => ({ pointId: "CP-A", lotId: "L1", shelterId: "SH-1", requestId: "R1", quantity: 0 })],
-    ["Receive stock at CP-B", "receive", () => ({ pointId: "CP-B", lotId: "L-probe", category: "BLANKET", grade: "A", quantity: 0 })],
-    ["Edit SH-1's request", "editRequest", () => ({ shelterId: "SH-1", requestId: "R1", version: 1, quantity: -1 })],
-    ["Release this bundle", "release", () => ({ bundleId: bundle.value.trim() || "B-none", reason: 123 })],
-  ];
-  const buttons = probes.map(([label, action, payload]) => {
+  const matrix = el("div", { id: "probe-matrix" });
+  const buttons = PROBES.map(([label, action, payload]) => {
     const button = el("button", { type: "button", class: "ghost" }, label);
     onPress(button, async () => {
       setBusy(button, true);
       try {
-        const result = await call(action, payload(), `probe-${newKey()}`);
-        logActivity({ action: `try: ${action}`, status: result.status, authz: result.authz, note: result.body.message });
+        const result = await probeOnce(action, payload(bundle.value.trim()));
         if (result.status === 401) return signOut("Your session ended. Sign in again.");
-        const verdict = result.authz ? (result.authz.allowed ? "allow" : "deny") : "unknown";
-        note.textContent = result.status === 403
-          ? `Denied by Cedar. ${result.body.message || ""} (${authzText(result.authz)})`
-          : `Permitted by Cedar (${authzText(result.authz)}). The app then refused my deliberately empty request, so nothing changed.`;
-        note.className = `meta ${verdict === "allow" ? "ok" : "bad"}`;
+        note.textContent = verdictText(result);
+        note.className = `meta ${result.authz && result.authz.allowed ? "ok" : "bad"}`;
         announce(note.textContent, false);
       } catch (err) {
         note.textContent = "Not confirmed yet. Check your connection and try again.";
@@ -171,9 +165,28 @@ function buildProbe() {
     });
     return button;
   });
+  const every = el("button", { type: "button", class: "secondary" }, "Check every action");
+  onPress(every, async () => {
+    setBusy(every, true);
+    const rows = [];
+    try {
+      for (const [label, action, payload] of [...PROBES, ...MORE_PROBES]) {
+        const result = await probeOnce(action, payload(bundle.value.trim()));
+        if (result.status === 401) return signOut("Your session ended. Sign in again.");
+        rows.push(explorerRow(label, result));
+      }
+      matrix.replaceChildren(explorerTable(rows));
+      announce(`Checked ${rows.length} actions. Nothing was changed.`, false);
+    } catch (err) {
+      note.textContent = "Not confirmed yet. Check your connection and try again.";
+      note.className = "meta bad";
+    } finally {
+      setBusy(every, false);
+    }
+  });
   return el("section", { class: "card" }, el("h2", {}, "Try a restricted action"),
     el("div", { class: "meta" }, "Shows what the Cedar policies decide for your sign-in. These test requests never change data."),
-    el("div", { class: "actions" }, buttons, bundle), note);
+    el("div", { class: "actions" }, buttons, bundle, every), note, matrix);
 }
 
 // ---------------------------------------------------------------- start
