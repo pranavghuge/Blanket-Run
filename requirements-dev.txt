@@ -1,0 +1,5 @@
+boto3
+moto[dynamodb]
+pytest
+pytest-cov
+httpx

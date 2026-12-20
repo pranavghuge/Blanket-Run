@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.coverage
+htmlcov/
+.deploy/
+test-results/
+build/
+*.zip
+.claude/settings.local.json
+.env
