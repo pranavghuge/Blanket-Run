@@ -1,7 +1,9 @@
-"""Role permission table (research section 17.1). Enforced before any write.
+"""Action registry and the legacy role table (research section 17.1).
 
-The demo uses a role picker, so the actor id and role come from the client. This is
-NOT authentication. "Own" checks (own shelter, own claim) are done in the actions.
+Authorization is decided by Cedar (backend/authz.py, policies/). This table no longer grants or denies
+anything at request time. It is kept as (1) the list of known actions and which of them are writes, and
+(2) the reference the tests use to prove the Cedar policies are never more permissive than it was.
+The in-action ownership checks (own_shelter, holder checks) remain as a second line of defence.
 """
 from .common import ApiError
 
@@ -43,11 +45,6 @@ READ_ROLES = {
 }
 
 ACTION_ROLES = {**WRITE_ROLES, **READ_ROLES}
-
-
-def check(action, actor):
-    if actor["role"] not in ACTION_ROLES[action]:
-        raise ApiError(403, "FORBIDDEN", f"Role {actor['role']} may not do {action}.")
 
 
 def own_shelter(ctx, shelter_id):

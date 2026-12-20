@@ -17,10 +17,16 @@ sys.path.insert(0, str(ROOT))
 os.environ.update(AWS_ACCESS_KEY_ID="test", AWS_SECRET_ACCESS_KEY="test", AWS_DEFAULT_REGION="ap-south-1",
                   AWS_REGION="ap-south-1", TABLE_NAME="blanket-run")
 
+DEMO = ROOT / ".demo"
+if not os.environ.get("BR_AUTH_SECRET") and (DEMO / "secret").is_file():
+    os.environ["BR_AUTH_SECRET"] = (DEMO / "secret").read_text(encoding="utf-8").strip()
+if not os.environ.get("BR_AUTH_SECRET") or not (DEMO / "accounts.json").is_file():
+    sys.exit("No demo identities yet. Run:  py scripts/make_demo_identities.py   then start this server again.")
+
 from moto import mock_aws  # noqa: E402
 from moto.dynamodb.models import DynamoDBBackend  # noqa: E402
 
-from backend import common  # noqa: E402
+from backend import common, identity  # noqa: E402
 from backend.app import handler  # noqa: E402
 from infra.schema import table_spec  # noqa: E402
 from scripts.seed_demo import seed  # noqa: E402
@@ -46,9 +52,13 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
 
-    def _send(self, status, body, ctype):
+    def _send(self, status, body, ctype, extra=None):
         self.send_response(status)
         self.send_header("content-type", ctype)
+        for name, value in (extra or {}).items():
+            self.send_header(name, value)
+        self.send_header("x-content-type-options", "nosniff")
+        self.send_header("content-security-policy", "default-src 'self'; frame-ancestors 'none'")
         self.send_header("content-length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -65,8 +75,11 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/api":
             return self._send(404, b"not found", "text/plain")
         raw = self.rfile.read(int(self.headers.get("content-length", 0))).decode("utf-8", "replace")
-        resp = handler({"body": raw})
-        return self._send(resp["statusCode"], resp["body"].encode(), "application/json")
+        event = {"body": raw, "headers": {"authorization": self.headers.get("authorization", "")},
+                 "requestContext": {"http": {"sourceIp": self.client_address[0]}}}
+        resp = handler(event)
+        extra = {"x-authz": resp["headers"]["x-authz"]} if "x-authz" in resp["headers"] else {}
+        return self._send(resp["statusCode"], resp["body"].encode(), "application/json", extra)
 
 
 def main():
@@ -78,8 +91,9 @@ def main():
         common.reset_client()
         common.client().create_table(**table_spec("blanket-run"))
 
-        def send(body):
-            resp = handler({"body": json.dumps(body)})
+        def send(body, who):  # the seeder acts as the identity provider: it signs sessions for demo principals
+            token = identity.mint(who)[0]
+            resp = handler({"body": json.dumps(body), "headers": {"authorization": f"Bearer {token}"}})
             return resp["statusCode"], json.loads(resp["body"])
 
         failed = seed(send)

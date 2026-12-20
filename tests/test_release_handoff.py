@@ -1,6 +1,6 @@
 """R8, R9, R11, R12: release before pickup, goods never silently return, pickup and delivery accounting."""
 from backend import common
-from tests.client import CO, OP, shelter_actor, vol
+from tests.client import CO, shelter_actor, vol
 from tests.helpers import Scenario, bundle_item, items_of, ok, snapshot
 
 
@@ -141,8 +141,9 @@ def test_delivery_rules(api):
 def test_pickup_rules(api):
     s = Scenario(api)
     bid = s.bundle()
-    assert api.call("confirmPickup", vol(1), {"bundleId": bid, "actualQty": 20}).status == 409
+    # Never claimed it: Cedar now refuses this outright (403), before the old "not reserved" 409 could apply.
+    assert api.call("confirmPickup", vol(1), {"bundleId": bid, "actualQty": 20}).status == 403
     ok(api.call("claim", vol(1), {"bundleId": bid}))
     assert api.call("confirmPickup", vol(1), {"bundleId": bid, "actualQty": 21}).status == 400
-    ok(api.call("confirmPickup", OP, {"bundleId": bid, "actualQty": 20}))
+    ok(api.call("confirmPickup", s.op, {"bundleId": bid, "actualQty": 20}))
     assert bundle_item(bid)["status"] == "PICKED_UP"

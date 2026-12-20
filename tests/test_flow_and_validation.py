@@ -1,14 +1,14 @@
 """C02 full journey with conservation after every step, and input validation at the boundary."""
-from tests.client import CO, OP, vol
+from tests.client import CO, vol
 from tests.helpers import Scenario, bundle_item, ok, snapshot, uid
 
 
 def test_c02_donation_to_shelter_confirmed_delivery(api):
     s = Scenario(api, lot_qty=0, req_qty=0)
     base = {"pointId": s.point, "lotId": s.lot}
-    ok(api.call("receive", OP, {**base, "category": "BLANKET", "grade": "A", "quantity": 50}))
+    ok(api.call("receive", s.op, {**base, "category": "BLANKET", "grade": "A", "quantity": 50}))
     s.assert_conserved()
-    ok(api.call("quarantine", OP, {**base, "quantity": 2, "reason": "WET"}))
+    ok(api.call("quarantine", s.op, {**base, "quantity": 2, "reason": "WET"}))
     s.assert_conserved()
     ok(api.call("createRequest", s.sh, {"shelterId": s.shelter, "requestId": s.req, "category": "BLANKET",
                                         "quantity": 30, "urgency": "URGENT", "neededBy": "2026-12-21"}))
@@ -53,21 +53,21 @@ def test_t_valid_bad_input_is_refused_and_writes_nothing(api):
     s = Scenario(api, lot_qty=10, req_qty=10)
     snap = snapshot(scenario=s)
     bad = [
-        api.call("receive", OP, {"pointId": "../etc", "lotId": "L", "category": "BLANKET", "grade": "A",
+        api.call("receive", s.op, {"pointId": "../etc", "lotId": "L", "category": "BLANKET", "grade": "A",
                                  "quantity": 1}),
-        api.call("receive", OP, {"pointId": s.point, "lotId": s.lot, "category": "BLANKET", "grade": "A",
+        api.call("receive", s.op, {"pointId": s.point, "lotId": s.lot, "category": "BLANKET", "grade": "A",
                                  "quantity": -5}),
-        api.call("receive", OP, {"pointId": s.point, "lotId": s.lot, "category": "SOCKS", "grade": "A",
+        api.call("receive", s.op, {"pointId": s.point, "lotId": s.lot, "category": "SOCKS", "grade": "A",
                                  "quantity": 5}),
-        api.call("receive", OP, {"pointId": s.point, "lotId": s.lot, "category": "BLANKET", "grade": "A",
+        api.call("receive", s.op, {"pointId": s.point, "lotId": s.lot, "category": "BLANKET", "grade": "A",
                                  "quantity": True}),
         api.call("claim", vol(1), {"bundleId": ""}),
-        api.send_raw({"action": "launchRockets", "actor": {"id": "V1", "role": "VOLUNTEER"}}),
-        api.send_raw({"action": "claim", "actor": {"id": "V1", "role": "ADMIN"}, "payload": {}}),
-        api.send_raw({"action": "claim", "actor": {"id": "V1", "role": "VOLUNTEER"}, "payload": {"bundleId": "B1"}}),
-        api.send_raw({"action": "receive", "actor": OP, "idempotencyKey": "valid-key-0001",
+        api.send_raw({"action": "launchRockets"}, who=vol(1)),
+        api.send_raw({"action": "claim", "payload": "not-an-object"}, who=vol(1)),
+        api.send_raw({"action": "claim", "payload": {"bundleId": "B1"}}, who=vol(1)),
+        api.send_raw({"action": "receive", "idempotencyKey": "valid-key-0001",
                       "payload": {"pointId": s.point, "lotId": s.lot, "category": "BLANKET", "grade": "A",
-                                  "quantity": 1, "padding": "x" * 20000}}),
+                                  "quantity": 1, "padding": "x" * 20000}}, who=s.op),
     ]
     assert [r.status for r in bad] == [400] * 9
     assert snapshot(scenario=s) == snap

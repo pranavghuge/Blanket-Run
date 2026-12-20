@@ -4,14 +4,14 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 
 from backend import common, requests_
-from tests.client import CO, OP, vol
+from tests.client import CO, vol
 from tests.helpers import Scenario, ok, uid
 
 
 def test_operator_trace_never_shows_addresses_or_volunteer_identities(api):
     s = Scenario(api)
     bid = s.reserved(vol(1))
-    as_operator = ok(api.call("trace", OP, {"bundleId": bid}))["items"]
+    as_operator = ok(api.call("trace", s.op, {"bundleId": bid}))["items"]
     blob = json.dumps(as_operator)
     assert "Haven Street" not in blob and "Depot Road" not in blob and '"V1"' not in blob
     as_coordinator = json.dumps(ok(api.call("trace", CO, {"bundleId": bid}))["items"])
@@ -34,7 +34,7 @@ def test_concurrent_receives_cannot_change_a_lots_type_or_grade(api):
     base = {"pointId": s.point, "lotId": s.lot, "quantity": 5}
 
     def receive(grade):
-        return api.call("receive", OP, {**base, "category": "BLANKET", "grade": grade})
+        return api.call("receive", s.op, {**base, "category": "BLANKET", "grade": grade})
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(receive, ["A", "B"]))
@@ -46,13 +46,13 @@ def test_concurrent_receives_cannot_change_a_lots_type_or_grade(api):
 
 def test_malformed_requests_are_400_not_500(api):
     bad = [
-        {"action": ["claim"], "actor": {"id": "V1", "role": "VOLUNTEER"}},
-        {"action": "claim", "actor": {"id": 123, "role": "VOLUNTEER"}, "payload": {}, "idempotencyKey": "key-123456"},
-        {"action": "claim", "actor": {"id": True, "role": "VOLUNTEER"}, "payload": {}, "idempotencyKey": "key-123456"},
-        {"action": "claim", "actor": {"id": "V1", "role": ["VOLUNTEER"]}, "payload": {}, "idempotencyKey": "key-123456"},
-        {"action": "claim", "actor": "V1", "payload": {}},
+        {"action": ["claim"]},
+        {"action": 123, "payload": {}, "idempotencyKey": "key-123456"},
+        {"action": "claim", "payload": [], "idempotencyKey": "key-123456"},
+        {"action": "claim", "payload": {"bundleId": ["B1"]}, "idempotencyKey": "key-123456"},
+        {"action": "claim", "payload": {}},
     ]
-    assert [api.send_raw(b).status for b in bad] == [400] * 5
+    assert [api.send_raw(b, who=vol(1)).status for b in bad] == [400] * 5
     if not api.url:
         from backend.app import handler
 

@@ -9,3 +9,6 @@ build/
 *.zip
 .claude/settings.local.json
 .env
+.venv/
+.demo/
+.tools/

@@ -36,6 +36,7 @@ def test_b06_drift_injected_in_a_scratch_copy_is_detected_and_the_live_table_is_
 
     live_table = common.table_name()
     common.client().create_table(**table_spec(SCRATCH))
+    common.client().get_waiter("table_exists").wait(TableName=SCRATCH)  # real services create tables asynchronously
     os.environ["TABLE_NAME"] = SCRATCH
     try:
         _copy_into_scratch(live_items)

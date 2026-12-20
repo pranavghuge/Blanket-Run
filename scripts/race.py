@@ -13,8 +13,10 @@ from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 
+sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent.parent))
+from backend import identity  # noqa: E402  (BR_AUTH_SECRET: this harness signs demo sessions)
+
 CO = {"id": "CO-1", "role": "COORDINATOR"}
-OP = {"id": "OP-1", "role": "OPERATOR"}
 
 
 def main():
@@ -27,17 +29,18 @@ def main():
     http = httpx.Client(timeout=40, limits=httpx.Limits(max_connections=64))
 
     def send(action, who, payload, key=None):
-        body = {"action": action, "actor": who, "payload": payload, "traceId": trace}
+        body = {"action": action, "payload": payload, "traceId": trace}
+        headers = {"authorization": "Bearer " + identity.mint(who)[0]}
         if key:
             body["idempotencyKey"] = key
-        resp = http.post(args.url, json=body)
+        resp = http.post(args.url, json=body, headers=headers)
         return resp.status_code, resp.json()
 
     point, shelter, lot, req = f"RP{tag}", f"RS{tag}", f"RL{tag}", f"RR{tag}"
     send("createPoint", CO, {"id": point, "name": "Race Point", "locality": "Northfield", "address": "1 Test Road", "lat": 12.97, "lon": 77.59}, f"race-p-{tag}")
     send("createShelter", CO, {"id": shelter, "name": "Race Shelter", "locality": "Eastside", "address": "2 Test Road", "lat": 12.98, "lon": 77.6}, f"race-s-{tag}")
-    send("receive", OP, {"pointId": point, "lotId": lot, "category": "BLANKET", "grade": "A", "quantity": 20}, f"race-l-{tag}")
-    send("createRequest", {"id": shelter, "role": "SHELTER"}, {"shelterId": shelter, "requestId": req, "category": "BLANKET", "quantity": 20, "urgency": "URGENT", "neededBy": "2026-12-21"}, f"race-r-{tag}")
+    send("receive", {"id": f"OP-{tag}", "role": "OPERATOR", "scope": {"pointId": point}}, {"pointId": point, "lotId": lot, "category": "BLANKET", "grade": "A", "quantity": 20}, f"race-l-{tag}")
+    send("createRequest", {"id": shelter, "role": "SHELTER", "scope": {"shelterId": shelter}}, {"shelterId": shelter, "requestId": req, "category": "BLANKET", "quantity": 20, "urgency": "URGENT", "neededBy": "2026-12-21"}, f"race-r-{tag}")
     status, out = send("allocate", CO, {"pointId": point, "lotId": lot, "shelterId": shelter, "requestId": req, "quantity": 20}, f"race-a-{tag}")
     if status != 201:
         sys.exit(f"setup failed: {status} {out}")

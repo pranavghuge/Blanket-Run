@@ -3,7 +3,7 @@ import base64
 import json
 import re
 
-from . import audit, bundles, exceptions, perms, requests_, stock
+from . import audit, authz, bundles, exceptions, identity, perms, requests_, stock
 from . import validate as v
 from .common import ApiError, Ctx, log, table_name
 
@@ -66,16 +66,11 @@ def _parse(event):
     return body
 
 
-def _build_ctx(body):
+def _build_ctx(body, principal):
+    """Build the request context. The caller is the verified principal; any `actor` in the body is ignored."""
     action = body.get("action")
-    if action == "ping":
-        return "ping", None
     if not isinstance(action, str) or action not in perms.ACTION_ROLES:
         raise v.bad("Unknown action")
-    actor = body.get("actor")
-    if (not isinstance(actor, dict) or not isinstance(actor.get("id"), str) or not v.ID_RE.match(actor["id"])
-            or actor.get("role") not in v.ROLES):
-        raise v.bad("actor needs a valid id and role")
     payload = body.get("payload") or {}
     if not isinstance(payload, dict):
         raise v.bad("payload must be an object")
@@ -84,7 +79,7 @@ def _build_ctx(body):
         raise v.bad("idempotencyKey (8-80 letters, digits, - _ . :) is required for changes")
     trace = body.get("traceId")
     trace = trace if isinstance(trace, str) and len(trace) <= 64 else None
-    return action, Ctx(action, {"id": actor["id"], "role": actor["role"]}, key, payload, trace)
+    return action, Ctx(action, principal, key, payload, trace)
 
 
 def _entity(ctx):
@@ -94,38 +89,69 @@ def _entity(ctx):
     return None
 
 
-def execute(body):
-    """Run one request. Returns (status, dict). Logs one structured line per decision."""
+def _login(body, source):
+    token, expires, principal = identity.login(body.get("code"), source)
+    log("LOGIN_OK", actor=principal["id"], role=principal["role"])
+    return 200, {"token": token, "expiresAt": expires,
+                 "principal": {"id": principal["id"], "role": principal["role"], "name": principal["name"],
+                               "scope": principal["scope"]}}
+
+
+def execute(body, token=None, source="unknown"):
+    """Run one request. Returns (status, dict, authz summary). Logs one structured line per decision."""
     ctx = None
     try:
-        action, ctx = _build_ctx(body)
+        action = body.get("action")
         if action == "ping":
-            return 200, {"ok": True, "table": table_name()}
-        perms.check(action, ctx.actor)
+            return 200, {"ok": True, "table": table_name()}, None
+        if action == "login":
+            return (*_login(body, source), None)
+        principal = identity.verify(token)  # 401 unless a valid session; the body never names the caller
+        action, ctx = _build_ctx(body, principal)
+        authz.authorize(ctx)  # Cedar decides before any business logic or database write
         fn = WRITES.get(action) or READS[action]
         status, out = fn(ctx)
         decision = "REPLAY" if out.get("replay") else f"{_snake(action)}_OK"
         log(decision, action=action, entity=_entity(ctx), actor=ctx.actor_id, key=ctx.key, traceId=ctx.trace)
-        return status, out
+        return status, out, getattr(ctx, "authz", None)
     except ApiError as err:
         action = body.get("action") if isinstance(body, dict) else None
-        decision = {403: "FORBIDDEN", 422: "KEY_REUSED", 503: "RETRY_EXHAUSTED", 400: "BAD_REQUEST"}.get(
+        if err.code == "UNAUTHENTICATED":
+            log("LOGIN_FAILED" if action == "login" else "UNAUTHENTICATED", action=action)
+        decision = {401: "UNAUTHENTICATED", 403: "FORBIDDEN", 422: "KEY_REUSED", 429: "THROTTLED",
+                    503: "RETRY_EXHAUSTED", 400: "BAD_REQUEST"}.get(
             err.status, f"{_snake(str(action))}_CONFLICT" if err.status == 409 else "NOT_FOUND")
-        log(decision, action=action, code=err.code, entity=_entity(ctx), actor=ctx.actor_id if ctx else None,
-            key=ctx.key if ctx else None, traceId=ctx.trace if ctx else None)
+        if err.code != "UNAUTHENTICATED":
+            log(decision, action=action, code=err.code, entity=_entity(ctx),
+                actor=ctx.actor_id if ctx else None, key=ctx.key if ctx else None, traceId=ctx.trace if ctx else None)
         out = {"error": err.code, "message": err.message}
         if err.current is not None:
             out["current"] = err.current
-        return err.status, out
+        return err.status, out, getattr(ctx, "authz", None)
+
+
+def _bearer(event):
+    headers = {str(k).lower(): val for k, val in (event.get("headers") or {}).items()}
+    value = headers.get("authorization", "")
+    return value[7:].strip() if isinstance(value, str) and value[:7].lower() == "bearer " else None
+
+
+def _source(event):
+    http = (event.get("requestContext") or {}).get("http") or {}
+    return str(http.get("sourceIp") or "unknown")[:64]  # never trust a client-supplied forwarding header
 
 
 def handler(event, context=None):
+    authz_summary = None
     try:
-        status, out = execute(_parse(event))
+        status, out, authz_summary = execute(_parse(event), _bearer(event), _source(event))
     except ApiError as err:
         log("BAD_REQUEST", code=err.code)
         status, out = err.status, {"error": err.code, "message": err.message}
     except Exception as err:  # unexpected: log detail server-side, keep the response generic
         log("INTERNAL_ERROR", error=repr(err))
         status, out = 500, {"error": "INTERNAL_ERROR", "message": "Something went wrong. Please retry."}
-    return {"statusCode": status, "headers": {"content-type": "application/json"}, "body": json.dumps(out, default=str)}
+    headers = {"content-type": "application/json"}
+    if authz_summary:
+        headers["x-authz"] = f"{authz_summary['engine']} {authz_summary['decision']} {','.join(authz_summary['policies'])}"
+    return {"statusCode": status, "headers": headers, "body": json.dumps(out, default=str)}

@@ -4,9 +4,20 @@ Usage:  py scripts/seed_demo.py --url https://<function-url>/
 """
 import argparse
 import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 CO = {"id": "CO-1", "role": "COORDINATOR"}
-OP = {"id": "OP-1", "role": "OPERATOR"}
+
+
+def operator_for(point):
+    """Collection-point staff for one point (OP-A for CP-A, ...), bound to that point only."""
+    return {"id": f"OP-{point[-1]}", "role": "OPERATOR", "scope": {"pointId": point}}
+
+
+def shelter_for(shelter):
+    return {"id": shelter, "role": "SHELTER", "scope": {"shelterId": shelter}}
 
 POINTS = [
     ("CP-A", "Northfield Hall", "Northfield", "12 Depot Road", 12.97, 77.59),
@@ -35,12 +46,12 @@ REQUESTS = [  # request, shelter, category, size, quantity, urgency, needed by
 
 
 def seed(send):
-    """`send(body) -> (status, json)`. Returns the number of failed calls."""
+    """`send(body, who) -> (status, json)`, where `who` is the trusted principal to act as. Returns the number of failed calls."""
     failures = 0
 
     def go(action, who, payload, key):
         nonlocal failures
-        status, out = send({"action": action, "actor": who, "payload": payload, "idempotencyKey": key})
+        status, out = send({"action": action, "payload": payload, "idempotencyKey": key}, who)
         if status >= 300 and out.get("error") != "ALREADY_EXISTS":
             failures += 1
             sys.stderr.write(f"{action} {key}: {status} {out}\n")
@@ -55,25 +66,28 @@ def seed(send):
         payload = {"pointId": point, "lotId": lot, "category": category, "grade": grade, "quantity": qty}
         if category == "JACKET":
             payload["sizeBand"] = size
-        go("receive", OP, payload, f"seed-lot-{lot}")
+        go("receive", operator_for(point), payload, f"seed-lot-{lot}")
     for req, shelter, category, size, qty, urgency, needed in REQUESTS:
         payload = {"shelterId": shelter, "requestId": req, "category": category, "quantity": qty,
                    "urgency": urgency, "neededBy": needed}
         if category == "JACKET":
             payload["sizeBand"] = size
-        go("createRequest", {"id": shelter, "role": "SHELTER"}, payload, f"seed-request-{req}")
+        go("createRequest", shelter_for(shelter), payload, f"seed-request-{req}")
     return failures
 
 
 def main():
     import httpx
 
+    from backend import identity
+
     parser = argparse.ArgumentParser()
     parser.add_argument("--url", required=True)
     args = parser.parse_args()
     with httpx.Client(timeout=30) as http:
-        def send(body):
-            resp = http.post(args.url, json=body)
+        def send(body, who):
+            token = identity.mint(who)[0]  # needs BR_AUTH_SECRET: the seeder acts as the identity provider
+            resp = http.post(args.url, json=body, headers={"authorization": f"Bearer {token}"})
             return resp.status_code, resp.json()
 
         failed = seed(send)

@@ -4,7 +4,7 @@ import uuid
 from backend import common
 from backend.conservation import check
 from backend.audit import load_items
-from tests.client import CO, OP, shelter_actor
+from tests.client import CO, operator_actor, shelter_actor
 
 
 def uid(prefix):
@@ -24,6 +24,7 @@ class Scenario:
         self.point, self.shelter = uid("P"), uid("S")
         self.lot, self.req = uid("L"), uid("R")
         self.sh = shelter_actor(self.shelter)
+        self.op = operator_actor(self.point)
         ok(api.call("createPoint", CO, {"id": self.point, "name": f"Point {self.point}", "locality": "Northfield",
                                         "address": "1 Depot Road", "lat": 12.97, "lon": 77.59}))
         ok(api.call("createShelter", CO, {"id": self.shelter, "name": f"Shelter {self.shelter}",
@@ -34,7 +35,7 @@ class Scenario:
                        "quantity": lot_qty}
             if category == "JACKET":
                 payload["sizeBand"] = size
-            ok(api.call("receive", OP, payload))
+            ok(api.call("receive", self.op, payload))
         if req_qty:
             payload = {"shelterId": self.shelter, "requestId": self.req, "category": category,
                        "quantity": req_qty, "urgency": "URGENT", "neededBy": "2026-12-21", "minGrade": min_grade}

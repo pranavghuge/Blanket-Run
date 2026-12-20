@@ -3,8 +3,8 @@ import re
 
 from .common import ApiError
 
-ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
-KEY_RE = re.compile(r"^[A-Za-z0-9_.:-]{8,80}$")
+ID_RE = re.compile(r"\A[A-Za-z0-9_-]{1,64}\Z")
+KEY_RE = re.compile(r"\A[A-Za-z0-9_.:-]{8,80}\Z")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 CATEGORIES = ("BLANKET", "JACKET")

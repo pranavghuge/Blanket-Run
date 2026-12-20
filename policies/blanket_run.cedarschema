@@ -1,0 +1,46 @@
+// Cedar schema for Blanket Run authorization.
+// Principals are built by the backend from a server-verified session (never from the request body).
+// Resource attributes are read from the database record for the action, never from the request.
+
+entity Point;
+entity Shelter;
+entity Volunteer;
+entity Coordinator;
+entity Platform;
+
+// Collection-point staff: bound to exactly one collection point.
+entity PointStaff { point: Point };
+// Shelter staff: bound to exactly one shelter.
+entity ShelterStaff { shelter: Shelter };
+
+// Ownership attributes are optional so that a missing record yields an entity with no
+// ownership. Every ownership-based permit checks `has`, so a missing record is denied.
+entity Lot { point?: Point };
+entity Request { shelter?: Shelter };
+entity Bundle {
+  point?: Point,
+  shelter?: Shelter,
+  holder?: Volunteer,
+  claimants: Set<Volunteer>,
+};
+
+// Platform-wide actions: no single owned resource.
+action createPoint, createShelter, evaluateRequest, allocate, dissolve, resolveException, proposals,
+       exceptions, conservation, trace, directory, openBundles, myRun
+  appliesTo { principal: [Coordinator, Volunteer, PointStaff, ShelterStaff], resource: [Platform] };
+
+// Collection-point actions.
+action receive, stock
+  appliesTo { principal: [Coordinator, Volunteer, PointStaff, ShelterStaff], resource: [Point] };
+action quarantine, adjust
+  appliesTo { principal: [Coordinator, Volunteer, PointStaff, ShelterStaff], resource: [Lot] };
+
+// Shelter actions.
+action createRequest, shelterView, requestHistory
+  appliesTo { principal: [Coordinator, Volunteer, PointStaff, ShelterStaff], resource: [Shelter] };
+action editRequest
+  appliesTo { principal: [Coordinator, Volunteer, PointStaff, ShelterStaff], resource: [Request] };
+
+// Bundle actions.
+action claim, release, confirmPickup, cannotContinue, confirmDelivery, bundle
+  appliesTo { principal: [Coordinator, Volunteer, PointStaff, ShelterStaff], resource: [Bundle] };
