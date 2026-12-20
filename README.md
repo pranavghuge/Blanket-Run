@@ -29,16 +29,25 @@ There is no AI in the product. Matching is a deterministic greedy rule with a pl
 
 ## Run it locally (no AWS account needed)
 
-Nothing here touches AWS or costs anything. All commands use the project virtual environment.
+Nothing here touches AWS or costs anything. All commands use the project virtual environment. Windows PowerShell:
 
 ```
 py -m venv .venv
 .venv\Scripts\python -m pip install -r requirements-dev.txt
 .venv\Scripts\python scripts/make_demo_identities.py   # once: writes .demo/ (gitignored) and prints the access codes
 .venv\Scripts\python scripts/local_server.py           # then open http://localhost:8787 and sign in with a code
-$env:BR_AUTH_SECRET = (Get-Content .demo/secret)         # PowerShell; lets the race script sign its demo volunteers
+$env:BR_AUTH_SECRET = (Get-Content .demo/secret)         # lets the race script sign its demo volunteers
 .venv\Scripts\python scripts/race.py --url http://127.0.0.1:8787/api
 ```
+
+macOS or Linux: the same steps with `python3 -m venv .venv`, `.venv/bin/python` in place of `.venv\Scripts\python`, and
+`export BR_AUTH_SECRET="$(cat .demo/secret)"`. The Windows commands are the ones used while building; the POSIX form
+has not been run on this project.
+
+The server is in-memory: stopping it and starting it again resets the seeded demo data. The access codes are generated
+on your machine and are not in the repository. The demo accounts are `CO-1` (coordinator), `V1` to `V3` (volunteers),
+`OP-A` to `OP-C` (collection-point staff) and `SH-1` to `SH-4` (shelter staff). Delete `.demo/` and re-run the script to
+rotate every code.
 
 ## Authorization with Cedar
 
@@ -62,7 +71,7 @@ engine, on the Winter Hacks tool list) before any business logic or database wri
 | Shelter | Create, edit and view **its own** requests; confirm deliveries to **its own** shelter. |
 
 The web app shows each decision (for example "Cedar denied: ...") and has a "Try a restricted action" panel whose
-requests deliberately carry an invalid field, so they never change data even when Cedar allows them.
+requests deliberately carry invalid fields, so they never change data even when Cedar allows them (see the next section).
 
 ### What the sign-in is, and is not
 
@@ -72,19 +81,51 @@ a source out for a minute. A code typed in a browser is visible to that browser 
 production authentication**: there are no user accounts, no password reset, no TLS here and no revocation. Cedar
 authorizes; it does not establish identity. Real deployments would put Cognito or another identity provider in front.
 
+## The web app
+
+Plain HTML, CSS and JavaScript in `web/`: no framework and no build step. `config.js` is the only file that names the
+API (`window.BLANKET_API`, `/api` locally). The session token is kept in `sessionStorage`, and the page never contains
+an access code. Server and user text is always inserted as text, never as HTML.
+
+| Role | Main views |
+|---|---|
+| Volunteer | Open pickups grouped by day, claim a bundle, "My run" with a hold countdown, partial pickup with a count, release, "I can't continue" with a reason |
+| Collection point | Stock per lot (with a bar), receive a donation (jackets need a size), quarantine, bundles waiting for pickup |
+| Shelter | Requests with a progress bar, versioned edit and version history, create a request, confirm receipt with received and rejected counts |
+| Coordinator | Exceptions first, quantities check, suggested allocations with the reason and a schematic route sketch, dissolve and resolve with a note |
+
+How actions behave:
+
+- Success is shown only after a 2xx answer; the button shows a pending state immediately.
+- A retry re-sends the same idempotency key, so a request that actually succeeded cannot be applied twice.
+- 401 signs out with a message. 403 shows the denial and the Cedar decision. 409 shows the server's message and reloads
+  the current state while keeping what was typed. 429, 5xx and network errors say the action is not confirmed yet and
+  offer a retry.
+- The **Cedar log** (header button) lists every decision with its policy in plain words. **Check every action** in the
+  restricted-action panel asks Cedar about 13 actions and tabulates the decision and reason. Every one of those requests
+  carries invalid fields, so Cedar decides first and the request is then refused; nothing is written.
+- Bundle cards show a four-step progress line. Quantity bars always have a text legend. A hold countdown announces to
+  screen readers when it ends. The view refreshes every 15 seconds while the tab is visible and immediately when you
+  return to it; **Live: off** stops it.
+- Accessibility basics: 44 px touch targets, a visible focus ring, no animation under `prefers-reduced-motion`,
+  announced status messages, and text contrast of at least 4.5:1 (measured by script).
+
 ## Tests
 
-`.venv\Scripts\python -m pytest` (on a small machine, run the files in two or three groups; one process grows to
-several GB). Outcomes are counted in code and checked with strongly consistent reads of the stored items.
+`.venv\Scripts\python -m pytest` (on a small machine, run the files in groups; one process grows to several GB).
+`tests/test_zz_conservation.py` checks the whole table after the other integration files have filled it, so run it in
+the same process after them: on its own, its "whole table balances" test fails because the table is empty. Outcomes are
+counted in code and checked with strongly consistent reads of the stored items.
 
-| Layer | What it verifies | Result (20 Dec 2026, this machine) |
+| Layer | What it verifies | Result (this machine, re-run 21 Dec 2026 unless noted) |
 |---|---|---|
 | Original suite, Moto | Business rules, idempotency, conflict, conservation (the 70 tests from the first build) | 70 of 70 pass |
 | Cedar policies and identity (unit, real Cedar engine) | Schema validation, default deny, never more permissive than the old role table, session signing, expiry, tampering, login limits | 247 pass |
 | Cedar through the request path, Moto | Allow and deny for all four roles, ownership from stored records, forged body role/ownership ignored, fail-closed on engine failure, login end to end | 21 pass |
 | Database contract, Moto | The exact DynamoDB operations the backend uses | 7 pass |
-| Same integration tests on a local ExtendDB endpoint | The 59 original integration tests, the 21 Cedar request-path tests, the 20-way race and the 7 contract tests | 87 pass (not repeated: the 11 unit tests that never touch a database) |
-| Backend statement coverage (Moto run) | | 95% |
+| Same integration tests on a local ExtendDB endpoint | The 59 original integration tests (which include the 20-way race), the 21 Cedar request-path tests and the 7 contract tests | 87 pass, run 20 Dec; not repeated since a later change that only reworded denial messages (the 11 unit tests that never touch a database are not part of it) |
+| Backend statement coverage (Moto and unit runs combined) | | 94% (1,226 statements, 68 missed) |
+| Browser checks, headless Edge, local server only | Sign-in, reload and sign-out; claim, pickup, release and "can't continue"; receive, quarantine and confirm at a point; request edit, history, create and receipt; allocation, dissolve and resolve; the restricted-action probes (decisions shown, data unchanged); conflict, network-failure, 401 and 403 handling; 390 px width; no touch target under 44 px; reduced motion; contrast of at least 4.5:1; no access code in the page | All pass except one planned boundary check that was not run. The harness lives in a gitignored folder and is **not in this repository**, so these results cannot be reproduced from it |
 
 One assertion changed in the original suite: a volunteer who never claimed a bundle and tries to confirm its pickup
 now gets 403 from Cedar instead of 409 from the business rule. This is stricter, not looser. The old tests also sent
@@ -112,8 +153,10 @@ Stop it with Ctrl-C. Never run the tests against the seeded demo data.
 
 Nothing is deployed to AWS. `infra/` holds scripts for a later deployment (DynamoDB, Lambda with a Function URL,
 Amplify Hosting) that have only been exercised against an emulator, and there is no deployed URL and no result from a
-deployed run. A deployment would also need its own `BR_AUTH_SECRET` and accounts file, and the Function URL CORS
-settings would have to allow the `Authorization` header.
+deployed run. A deployment would also need its own `BR_AUTH_SECRET` and accounts file. The deploy scripts do not yet
+set the Function URL CORS headers the web app needs when it is served from a different origin than the API: the
+`Authorization` request header must be allowed and `x-authz` must be exposed so the page can read Cedar decisions.
+Until that is changed, such a deployment would fail to sign in from the browser.
 
 ## Honest limits
 
@@ -125,8 +168,11 @@ settings would have to allow the `Authorization` header.
   verified.
 - No real AWS evidence: local runs and a local ExtendDB prove logic and API compatibility, not managed DynamoDB's
   transaction isolation, throttling or IAM.
-- The web app was checked for JavaScript syntax and exercised over HTTP against the running server; it has not been
-  inspected visually in a browser in this session.
+- The web app was driven in headless Edge against the local server only, at about 390 px and 1000 px wide. Keyboard-only
+  use was checked lightly (focus ring and a Tab press), not fully; other browsers and screen readers were not tested.
+  The hold-countdown test simulates the lease time, because the API does not return the lease length.
+- Some browser results depend on fresh seeded data; re-running the same checks on used data can fail from used-up seed
+  data rather than from a product fault.
 - Several views read the whole table with a filtered, strongly consistent Scan. That is fine for hundreds of items
   and does not scale.
 - Not built: reroute or return of blocked goods, per-volunteer claim limits, notifications, photo proof, vehicle-fit
@@ -151,6 +197,7 @@ needs a stock ledger.
 
 ## AI coding tools used
 
-Claude Code (Anthropic models; Opus 5.5 and Sonnet 5.5 in the first build, Sonnet 5.5 for the Cedar work) wrote and reviewed most of the code. ECC (Everything Claude
+Claude Code (Anthropic models; Opus 5.5 and Sonnet 5.5 in the first build, Sonnet 5.5 for the Cedar work and for the
+frontend rebuild and its browser checks) wrote and reviewed most of the code. ECC (Everything Claude
 Code, v2.2.3, from github.com/affaan-m/ECC) supplied the `python-reviewer` review agent used on the backend, and its
 hooks were installed at the minimal profile. Every change was run against the test suite before it was committed.
