@@ -2,8 +2,8 @@
 /* Blanket Run web app. No framework, no build step. All text goes in as text nodes (never HTML). */
 
 const API = window.BLANKET_API || "/api";
-const ACTORS = { VOLUNTEER: ["V1", "V2", "V3"], OPERATOR: ["OP-1"], COORDINATOR: ["CO-1"], SHELTER: [] };
-const state = { role: "VOLUNTEER", actor: "V1", tab: "open", point: null, directory: { points: [], shelters: [] } };
+const SESSION_KEY = "blanketRunSession";
+const state = { role: null, actor: null, principal: null, token: null, tab: "open", point: null, directory: { points: [], shelters: [] } };
 const pendingKeys = new Map();
 
 // ---------------------------------------------------------------- tiny DOM helper
@@ -33,11 +33,26 @@ function toast(message, kind) {
 }
 
 // ---------------------------------------------------------------- API
+// The server decides who you are from the signed session token. The page never sends a role or actor id.
 async function call(action, payload, key) {
-  const body = { action, actor: { id: state.actor, role: state.role }, payload: payload || {}, traceId: newKey().slice(0, 36) };
+  const body = { action, payload: payload || {}, traceId: newKey().slice(0, 36) };
   if (key) body.idempotencyKey = key;
-  const res = await fetch(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-  return { status: res.status, body: await res.json() };
+  const headers = { "content-type": "application/json" };
+  if (state.token) headers.authorization = `Bearer ${state.token}`;
+  const res = await fetch(API, { method: "POST", headers, body: JSON.stringify(body) });
+  const result = { status: res.status, body: await res.json(), authz: res.headers.get("x-authz") };
+  if (res.status === 401 && state.token && action !== "login") {
+    signOut();
+    toast("Your session ended. Sign in again.", "error");
+  }
+  return result;
+}
+
+/** "Cedar Allow policy-name" -> "Cedar allowed: policy-name" for people. */
+function authzNote(result) {
+  if (!result.authz) return "";
+  const [engine, decision, policies] = result.authz.split(" ");
+  return ` (${engine} ${decision === "Allow" ? "allowed" : "denied"}${policies ? `: ${policies}` : ""})`;
 }
 
 /** Run one change. Success is shown only after the server confirms. A retry reuses the same key. */
@@ -56,10 +71,11 @@ async function act(name, action, payload, success) {
   }
   pendingKeys.delete(name);
   if (result.status >= 200 && result.status < 300) {
-    toast(typeof success === "function" ? success(result.body) : success || "Done", "success");
+    toast((typeof success === "function" ? success(result.body) : success || "Done") + authzNote(result), "success");
     return result.body;
   }
-  toast(result.body.message || "That did not work.", result.status === 409 ? "conflict" : "error");
+  toast((result.body.message || "That did not work.") + (result.status === 403 ? authzNote(result) : ""),
+    result.status === 409 ? "conflict" : "error");
   return { error: result.body };
 }
 
@@ -182,8 +198,9 @@ function lotRow(lot) {
 }
 
 async function operatorView() {
-  const points = state.directory.points;
-  if (!points.length) return empty("No collection points yet.");
+  const own = state.principal && state.principal.scope && state.principal.scope.pointId;
+  const points = state.directory.points.filter((p) => p.id === own);  // staff see only their own collection point
+  if (!points.length) return empty("No collection point is linked to this sign-in.");
   if (!state.point || !points.some((p) => p.id === state.point)) state.point = points[0].id;
   const pick = el("select", { onchange: (e) => { state.point = e.target.value; render(); } },
     points.map((p) => el("option", { value: p.id, selected: p.id === state.point }, `${p.name} (${p.locality})`)));
@@ -328,32 +345,95 @@ async function coordinatorView() {
 // ---------------------------------------------------------------- shell
 const VIEWS = { VOLUNTEER: volunteerView, OPERATOR: operatorView, SHELTER: shelterView, COORDINATOR: coordinatorView };
 
+function authProbe() {
+  const note = el("p", { class: "meta", id: "probe-result" }, "Nothing sent yet.");
+  const bundle = el("input", { placeholder: "bundle id", maxlength: 64, "aria-label": "Bundle id to try releasing" });
+  // Every probe carries a deliberately invalid field, so even a permitted request is refused by validation
+  // after Cedar has decided, and nothing is ever changed.
+  const probes = [
+    ["Allocate stock", "allocate", () => ({ pointId: "CP-A", lotId: "L1", shelterId: "SH-1", requestId: "R1", quantity: 0 })],
+    ["Receive stock at CP-B", "receive", () => ({ pointId: "CP-B", lotId: "L-probe", category: "BLANKET", grade: "A", quantity: 0 })],
+    ["Edit SH-1's request", "editRequest", () => ({ shelterId: "SH-1", requestId: "R1", version: 1, quantity: -1 })],
+    ["Release this bundle", "release", () => ({ bundleId: bundle.value.trim() || "B-none", reason: 123 })],
+  ];
+  const buttons = probes.map(([label, action, payload]) => {
+    const button = el("button", { class: "ghost", type: "button" }, label);
+    button.addEventListener("click", () => busy(button, async () => {
+      const result = await call(action, payload(), `probe-${newKey()}`);
+      const decision = result.authz ? result.authz.split(" ")[1] : "";
+      note.textContent = result.status === 403
+        ? `Denied by Cedar. ${result.body.message}${authzNote(result)}`
+        : result.status === 401 ? "Sign in first."
+        : `Permitted by Cedar${authzNote(result)}. The app then refused my deliberately empty request, so nothing changed.`;
+      note.className = `meta ${decision === "Allow" ? "ok" : "bad"}`;
+    }));
+    return button;
+  });
+  return el("section", { class: "card" }, el("h3", {}, "Try a restricted action"),
+    el("div", { class: "meta" }, "Shows what the Cedar policies decide for your sign-in. These test requests never change data."),
+    el("div", { class: "actions" }, buttons, bundle), note);
+}
+
 async function render() {
   loading();
   try {
-    view().replaceChildren(...[await VIEWS[state.role]()].flat());
+    if (!state.principal) return view().replaceChildren(empty("Enter an access code above to start."));
+    view().replaceChildren(...[await VIEWS[state.role]()].flat(), authProbe());
   } catch (err) {
     const retry = el("button", { onclick: render }, "Try again");
     view().replaceChildren(el("div", { class: "panel-bad" }, err.message || "Could not load."), retry);
   }
 }
 
-function fillActors() {
-  const select = document.getElementById("actor");
-  const ids = state.role === "SHELTER" ? state.directory.shelters.map((s) => s.id) : ACTORS[state.role];
-  if (!ids.includes(state.actor)) state.actor = ids[0] || "";
-  select.replaceChildren(...ids.map((id) => el("option", { value: id, selected: id === state.actor }, id)));
+function showSession() {
+  const signedIn = Boolean(state.principal);
+  document.getElementById("login").hidden = signedIn;
+  document.getElementById("whoami").hidden = !signedIn;
+  document.getElementById("who").textContent = signedIn ? `${state.principal.name} (${state.principal.role.toLowerCase()})` : "";
 }
 
-async function start() {
-  document.getElementById("role").addEventListener("change", (e) => { state.role = e.target.value; state.tab = "open"; fillActors(); render(); });
-  document.getElementById("actor").addEventListener("change", (e) => { state.actor = e.target.value; render(); });
+function signOut() {
+  sessionStorage.removeItem(SESSION_KEY);
+  Object.assign(state, { principal: null, token: null, role: null, actor: null, tab: "open", point: null });
+  showSession();
+  render();
+}
+
+async function enter(principal, token) {
+  Object.assign(state, { principal, token, role: principal.role, actor: principal.id, tab: "open", point: null });
+  sessionStorage.setItem(SESSION_KEY, JSON.stringify({ principal, token }));
+  showSession();
   try {
     state.directory = await read("directory");
   } catch (err) {
     toast("Could not reach the server. Reload to try again.", "error");
   }
-  fillActors();
+  render();
+}
+
+async function start() {
+  document.getElementById("logout").addEventListener("click", signOut);
+  document.getElementById("login").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const input = document.getElementById("code");
+    const login = await fetch(API, { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "login", code: input.value.trim() }) }).catch(() => null);
+    input.value = "";
+    if (!login) return toast("Could not reach the server.", "error");
+    const body = await login.json();
+    if (login.status !== 200) return toast(body.message || "That access code is not valid.", "error");
+    await enter(body.principal, body.token);
+  });
+  const saved = sessionStorage.getItem(SESSION_KEY);
+  if (saved) {
+    try {
+      const { principal, token } = JSON.parse(saved);
+      return await enter(principal, token);
+    } catch (err) {
+      sessionStorage.removeItem(SESSION_KEY);
+    }
+  }
+  showSession();
   render();
 }
 

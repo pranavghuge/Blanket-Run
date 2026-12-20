@@ -10,17 +10,13 @@
   <header class="topbar">
     <div class="brand"><span class="mark" aria-hidden="true">&#9638;</span> Blanket Run</div>
     <div class="picker">
-      <label>Role
-        <select id="role">
-          <option value="VOLUNTEER">Volunteer</option>
-          <option value="OPERATOR">Collection point</option>
-          <option value="SHELTER">Shelter</option>
-          <option value="COORDINATOR">Coordinator</option>
-        </select>
-      </label>
-      <label>Acting as <select id="actor"></select></label>
+      <form id="login" autocomplete="off">
+        <label>Access code <input id="code" type="password" maxlength="128" autocomplete="off" spellcheck="false"></label>
+        <button type="submit">Sign in</button>
+      </form>
+      <div id="whoami" hidden><span id="who"></span> <button id="logout" type="button">Sign out</button></div>
     </div>
-    <p class="badge" role="note">Demo role picker. This is not sign-in.</p>
+    <p class="badge" role="note">Demo sign-in with access codes. Not production authentication.</p>
   </header>
   <main id="view" aria-live="polite"></main>
   <div id="toast" role="status" aria-live="assertive"></div>
