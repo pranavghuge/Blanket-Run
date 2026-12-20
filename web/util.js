@@ -148,3 +148,34 @@ function reconcile(parent, items, { animate = true } = {}) {
   }
   old.forEach(leave);
 }
+
+// ---------------------------------------------------------------- quantity bar: segments plus a visible legend
+/** parts: [{name, value, tone}] where tone is one of done|moving|ready|wait|bad. Widths use CSSOM, which the CSP allows. */
+function qtyBar(parts, label) {
+  const shown = parts.filter((p) => p.value > 0);
+  const total = parts.reduce((sum, p) => sum + Math.max(p.value, 0), 0);
+  const summary = `${label}: ${parts.map((p) => `${p.value} ${p.name}`).join(", ")}`;
+  const bar = el("div", { class: "qbar", role: "img", "aria-label": summary });
+  shown.forEach((p) => {
+    const seg = el("span", { class: `seg ${p.tone}` });
+    seg.style.setProperty("flex-grow", String(p.value));
+    bar.append(seg);
+  });
+  if (!total) bar.classList.add("empty");
+  const legend = el("div", { class: "qlegend", "aria-hidden": "true" },
+    parts.map((p) => el("span", {}, el("i", { class: `dot ${p.tone}` }), `${p.value} ${p.name}`)));
+  return el("div", { class: "qwrap" }, bar, legend);
+}
+
+// ---------------------------------------------------------------- journey stepper for a bundle
+const JOURNEY = ["Allocated", "Claimed", "Picked up", "Delivered"];
+const JOURNEY_AT = { AVAILABLE: 0, RESERVED: 1, PICKED_UP: 2, BLOCKED: 2, DELIVERED: 3, DELIVERED_PARTIAL: 3 };
+function journeyStepper(status) {
+  const at = JOURNEY_AT[status];
+  if (at === undefined) return null;
+  return el("ol", { class: `stepper${status === "BLOCKED" ? " blocked" : ""}`, "aria-label": "Progress" },
+    JOURNEY.map((name, i) => el("li", {
+      class: i < at ? "done" : i === at ? "now" : "",
+      "aria-current": i === at ? "step" : null,
+    }, name, i === at && status === "BLOCKED" ? " (stuck)" : "")));
+}

@@ -130,6 +130,37 @@ function bundleCard(b, actions) {
       el("div", {}, el("small", {}, "To"), b.toName, el("small", {}, b.toLocality))),
     el("div", { class: "meta" }, b.neededBy ? `Needed by ${dayLabel(b.neededBy)}` : "",
       b.reservedUntil ? ` \u00b7 hold until ${timeLabel(b.reservedUntil)}` : ""),
+    journeyStepper(b.status),
+    b.status === "RESERVED" && b.reservedUntil ? el("div", { class: "countdown", "data-until": String(b.reservedUntil), "data-bid": b.id }) : null,
     b.fromAddress ? el("div", { class: "meta" }, `Pick up: ${b.fromAddress} \u00b7 Drop off: ${b.toAddress}`) : null,
     actions && actions.length ? el("div", { class: "actions" }, actions) : null);
 }
+
+// ---------------------------------------------------------------- hold countdown: text only, updated in place once a second
+const lapsedSeen = new Set();
+function leftLabel(ms) {
+  const secs = Math.ceil(ms / 1000);
+  if (secs >= 3600) return `${Math.floor(secs / 3600)} h ${String(Math.floor((secs % 3600) / 60)).padStart(2, "0")} min left`;
+  if (secs >= 60) return `${Math.ceil(secs / 60)} min left`;
+  return `${secs} s left`;
+}
+function tickCountdowns() {
+  document.querySelectorAll(".countdown").forEach((node) => {
+    const left = Number(node.dataset.until) * 1000 - Date.now();
+    if (left > 0) {
+      const text = `Hold: ${leftLabel(left)}`;
+      if (node.textContent !== text) node.textContent = text;
+      node.classList.toggle("soon", left < 5 * 60 * 1000);
+      node.classList.remove("lapsed");
+      return;
+    }
+    node.classList.add("lapsed");
+    node.textContent = "Hold ended. Confirm pickup now or release it; someone else may take it.";
+    const seen = `${node.dataset.bid}:${node.dataset.until}`;
+    if (lapsedSeen.has(seen)) return;
+    lapsedSeen.add(seen);
+    announce("Your hold on a bundle has ended. Confirm pickup or release it.", true);
+    refreshNow();
+  });
+}
+setInterval(tickCountdowns, 1000);

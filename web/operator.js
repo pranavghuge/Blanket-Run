@@ -37,7 +37,12 @@ const OperatorView = {
   lotTable(lots) {
     const heads = ["Lot", "Received", "Not bundled", "Bundled here", "In transit", "Delivered", "Quarantined", "Missing"];
     const rows = lots.map((lot) => el("tr", {},
-      el("td", {}, `${lot.lotId} (${String(lot.category).toLowerCase()}, grade ${lot.grade})`),
+      el("td", {}, `${lot.lotId} (${String(lot.category).toLowerCase()}, grade ${lot.grade})`,
+        qtyBar([
+          { name: "not bundled", value: lot.unbundled, tone: "ready" }, { name: "bundled here", value: lot.bundledAtPoint, tone: "wait" },
+          { name: "in transit", value: lot.inTransit, tone: "moving" }, { name: "delivered", value: lot.delivered, tone: "done" },
+          { name: "quarantined", value: lot.quarantined, tone: "bad" }, { name: "missing", value: lot.missing, tone: "bad" },
+        ], `Lot ${lot.lotId}, ${lot.received} received`)),
       [lot.received, lot.unbundled, lot.bundledAtPoint, lot.inTransit, lot.delivered, lot.quarantined, lot.missing].map((n) => el("td", {}, n))));
     return el("div", { class: "table-wrap", role: "region", "aria-label": "Stock by lot", tabindex: "0" },
       el("table", {}, el("thead", {}, el("tr", {}, heads.map((h) => el("th", { scope: "col" }, h)))), el("tbody", {}, rows)));

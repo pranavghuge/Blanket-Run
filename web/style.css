@@ -146,3 +146,25 @@ dialog::backdrop { background: rgba(29, 39, 51, .55); }
   main { padding: 12px; }
   .field input, .field select { min-width: 96px; }
 }
+
+/* ---- Phase 3: quantity bars, journey stepper, hold countdown. Meaning is also in text, never colour alone. */
+.qwrap { margin: 8px 0; }
+.qbar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: #e9eef3; gap: 2px; min-width: 140px; }
+.qbar .seg { min-width: 4px; transition: flex-grow .35s ease-out; }
+.qbar.empty { background: repeating-linear-gradient(45deg, #e9eef3, #e9eef3 6px, #f6f8fa 6px, #f6f8fa 12px); }
+.seg.done, .dot.done { background: var(--ok); }
+.seg.moving, .dot.moving { background: var(--info); }
+.seg.ready, .dot.ready { background: var(--wool); }
+.seg.wait, .dot.wait { background: #8a96a3; }
+.seg.bad, .dot.bad { background: var(--bad); }
+.qlegend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; font-size: 0.85rem; color: var(--muted); }
+.qlegend .dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; }
+.stepper { display: flex; list-style: none; margin: 8px 0; padding: 0; gap: 4px; font-size: 0.85rem; }
+.stepper li { flex: 1; padding: 4px 6px; border-top: 4px solid var(--line); color: var(--muted); }
+.stepper li.done { border-top-color: var(--ok); color: var(--ok); }
+.stepper li.now { border-top-color: var(--info); color: var(--ink); font-weight: 700; }
+.stepper.blocked li.now { border-top-color: var(--bad); color: var(--bad); }
+.countdown { font-weight: 700; color: var(--ink); margin: 4px 0; }
+.countdown.soon { color: var(--warn); }
+.countdown.lapsed { color: var(--bad); }
+@media (max-width: 480px) { .stepper { font-size: 0.78rem; } .stepper li { padding: 4px 2px; } }

@@ -57,6 +57,11 @@ const ShelterView = {
     return el("article", { class: "card" },
       el("h3", {}, `${NAMES[r.category] || r.category} \u00b7 needed by ${dayLabel(r.neededBy)} `, statusPill(r.status), ` v${r.version}`),
       el("div", { class: "meta" }, `Requested ${r.qtyRequested} \u00b7 committed ${r.qtyCommitted} \u00b7 delivered ${r.qtyDelivered} \u00b7 still needed ${Math.max(r.outstanding, 0)}`),
+      qtyBar([
+        { name: "delivered", value: r.qtyDelivered, tone: "done" },
+        { name: "on the way", value: Math.max(r.qtyCommitted - r.qtyDelivered, 0), tone: "moving" },
+        { name: "still needed", value: Math.max(r.outstanding, 0), tone: "wait" },
+      ], `Request for ${r.qtyRequested}`),
       el("div", { class: "actions" }, field("Quantity", qty), save, history),
       versions ? el("ul", { class: "history" }, versions.map((v) => el("li", {},
         `v${v.version}: ${v.qtyRequested} requested \u00b7 ${v.actor} \u00b7 ${dateTimeLabel(v.at)}`, v.reason ? ` \u00b7 ${v.reason}` : ""))) : null);
