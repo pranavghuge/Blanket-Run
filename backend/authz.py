@@ -19,6 +19,8 @@ from .common import ApiError, get, log, query
 POLICY_DIR = Path(__file__).resolve().parent.parent / "policies"
 POLICY_FILE, SCHEMA_FILE = "blanket_run.cedar", "blanket_run.cedarschema"
 
+ROLE_PHRASE = {"COORDINATOR": "a coordinator", "VOLUNTEER": "a volunteer", "OPERATOR": "collection-point staff",
+               "SHELTER": "shelter staff"}
 PRINCIPAL_TYPES = {"COORDINATOR": "Coordinator", "VOLUNTEER": "Volunteer", "OPERATOR": "PointStaff",
                    "SHELTER": "ShelterStaff"}
 
@@ -176,5 +178,5 @@ def authorize(ctx):
     ctx.authz = summary
     if not allowed:
         log("AUTHZ_DENY", action=action, actor=ctx.actor_id, role=ctx.role, policies=reasons)
-        raise ApiError(403, "FORBIDDEN", f"Not allowed: no Cedar policy permits a {ctx.role.lower()} to {action} this.")
+        raise ApiError(403, "FORBIDDEN", f"Not allowed: no Cedar policy permits {ROLE_PHRASE.get(ctx.role, ctx.role.lower())} to {action} this.")
     return summary

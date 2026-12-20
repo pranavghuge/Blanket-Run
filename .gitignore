@@ -12,3 +12,4 @@ build/
 .venv/
 .demo/
 .tools/
+.eval/

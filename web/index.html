@@ -7,20 +7,51 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <a class="skip" href="#view">Skip to content</a>
   <header class="topbar">
-    <div class="brand"><span class="mark" aria-hidden="true">&#9638;</span> Blanket Run</div>
-    <div class="picker">
-      <form id="login" autocomplete="off">
-        <label>Access code <input id="code" type="password" maxlength="128" autocomplete="off" spellcheck="false"></label>
-        <button type="submit">Sign in</button>
-      </form>
-      <div id="whoami" hidden><span id="who"></span> <button id="logout" type="button">Sign out</button></div>
+    <div class="topbar-row">
+      <div class="brand"><span class="mark" aria-hidden="true">&#9638;</span> Blanket Run</div>
+      <div class="session">
+        <form id="login" autocomplete="off">
+          <label>Access code <input id="code" type="password" maxlength="128" autocomplete="off" spellcheck="false"></label>
+          <button type="submit" id="login-btn">Sign in</button>
+        </form>
+        <div id="whoami" hidden><span id="who"></span> <button id="logout" type="button" class="on-dark">Sign out</button></div>
+      </div>
+    </div>
+    <div class="topbar-row tools" id="tools" hidden>
+      <button type="button" id="cedar-btn" class="on-dark" aria-expanded="false" aria-controls="drawer">Cedar log <span id="cedar-count" class="count">0</span></button>
+      <button type="button" id="refresh-btn" class="on-dark">Refresh</button>
+      <button type="button" id="live-btn" class="on-dark" aria-pressed="true">Live: on</button>
+      <span id="stamp" class="stamp"></span>
     </div>
     <p class="badge" role="note">Demo sign-in with access codes. Not production authentication.</p>
   </header>
-  <main id="view" aria-live="polite"></main>
-  <div id="toast" role="status" aria-live="assertive"></div>
+
+  <div id="load-error" class="load-error" role="alert" hidden></div>
+  <main id="view" tabindex="-1"></main>
+
+  <aside id="drawer" class="drawer" aria-labelledby="drawer-title" hidden>
+    <div class="drawer-head">
+      <h2 id="drawer-title">Cedar log</h2>
+      <button type="button" id="drawer-close" class="secondary">Close</button>
+    </div>
+    <p class="meta">Every action is authorized by Cedar before it runs. Open an entry to see which policy decided.</p>
+    <ul id="drawer-list" class="drawer-list"></ul>
+  </aside>
+
+  <div id="toast" class="toast" role="group" aria-label="Notification" hidden></div>
+  <div id="announce-status" class="sr-only" role="status"></div>
+  <div id="announce-alert" class="sr-only" role="alert"></div>
+
   <script src="config.js"></script>
+  <script src="util.js"></script>
+  <script src="api.js"></script>
+  <script src="ui.js"></script>
+  <script src="volunteer.js"></script>
+  <script src="operator.js"></script>
+  <script src="shelter.js"></script>
+  <script src="coordinator.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
